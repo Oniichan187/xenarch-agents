@@ -76,11 +76,12 @@ New-Item -ItemType Directory -Force -Path (Join-Path $env:LOCALAPPDATA 'Xenarch'
 
 if ($InstallService) {
     Write-Step "Installing the isolated service (Administrator prompt)"
-    $argsList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $RepoRoot 'scripts\install-service.ps1'),
-                  '-InteractiveUser', "$env:USERDOMAIN\$env:USERNAME")
+    $argsList = @('-InteractiveUser', "$env:USERDOMAIN\$env:USERNAME")
     if ($EnableHyperV) { $argsList += '-EnableHyperV' }
-    $p = Start-Process powershell.exe -Verb RunAs -ArgumentList $argsList -Wait -PassThru
-    if ($p.ExitCode -ne 0) { throw "service installation failed ($($p.ExitCode))" }
+    $code = Invoke-ElevatedScript (Join-Path $RepoRoot 'scripts\install-service.ps1') $argsList
+    if ($code -ne 0) {
+        throw "service installation failed (exit $code). Log: $env:ProgramData\Xenarch-install.log"
+    }
 }
 else {
     Write-Warn "Service not installed: Xenarch will run in development mode as your user. Secrets cannot be stored in that mode unless you start with -InsecureSameUser (not isolated). Run 'setup.ps1 -InstallService' for isolation."

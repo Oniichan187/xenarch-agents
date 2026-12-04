@@ -7,10 +7,9 @@
 param([switch]$RemoveData)
 . "$PSScriptRoot\scripts\common.ps1"
 if (-not (Test-IsAdmin)) {
-    $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath)
+    $a = @()
     if ($RemoveData) { $a += '-RemoveData' }
-    Start-Process powershell.exe -Verb RunAs -ArgumentList $a -Wait
-    exit
+    exit (Invoke-ElevatedScript $PSCommandPath $a)
 }
 Write-Warn "Rented GPU instances are NOT stopped by uninstalling. Check the provider console."
 if ((Read-Host "Remove the Xenarch service and program files? [y/N]") -notmatch '^(y|j)') { exit 1 }

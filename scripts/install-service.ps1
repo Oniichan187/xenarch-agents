@@ -20,6 +20,15 @@ param(
 )
 . "$PSScriptRoot\common.ps1"
 if (-not (Test-IsAdmin)) { throw "Run elevated (Administrator)." }
+$logFile = Join-Path $env:ProgramData 'Xenarch-install.log'
+Start-Transcript -Path $logFile -Force | Out-Null
+trap {
+    Write-Bad $_.Exception.Message
+    Write-Host "Details: $logFile"
+    Stop-Transcript | Out-Null
+    Read-Host "Press Enter to close"
+    exit 1
+}
 
 Write-Step "Service account"
 $acct = Get-LocalUser -Name $ServiceAccount -ErrorAction SilentlyContinue
@@ -71,7 +80,7 @@ foreach ($d in @('data', 'vault', 'projects', 'logs', 'vms', 'images')) {
 
 Write-Step "Scheduled task '$TaskName'"
 $entry = Join-Path $ServiceRoot 'scripts\service-entry.cmd'
-$action = New-ScheduledTaskAction -Execute $entry -WorkingDirectory $ServiceRoot
+$action = New-ScheduledTaskAction -Execute "`"$entry`"" -WorkingDirectory $ServiceRoot
 $trigger = New-ScheduledTaskTrigger -AtStartup
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 999 `
     -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable
@@ -92,3 +101,5 @@ foreach ($f in @('management.token', 'launcher.token')) {
     ConvertTo-Json | Set-Content -LiteralPath $ServiceMarker -Encoding UTF8
 & icacls $ServiceMarker /grant "${InteractiveUser}:(R)" | Out-Null
 Write-Step "Service installed. Note: the account still has a normal logon right; restrict 'Deny log on locally' via secpol.msc if desired."
+Stop-Transcript | Out-Null
+exit 0

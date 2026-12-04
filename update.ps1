@@ -18,11 +18,11 @@ try {
     elseif ($Yes -or (Read-Host "Update Qwen Code CLI too? [y/N]") -match '^(y|j)') { & npm install -g '@qwen-code/qwen-code@latest' }
     if (Test-ServiceInstalled) {
         Write-Step "Refreshing installed service (Administrator prompt)"
-        $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $RepoRoot 'scripts\install-service.ps1'),
-               '-InteractiveUser', "$env:USERDOMAIN\$env:USERNAME", '-Update')
+        $a = @('-InteractiveUser', "$env:USERDOMAIN\$env:USERNAME", '-Update')
         $marker = Get-Content $ServiceMarker -Raw | ConvertFrom-Json
         if ($marker.hyperv) { $a += '-EnableHyperV' }
-        Start-Process powershell.exe -Verb RunAs -ArgumentList $a -Wait
+        $code = Invoke-ElevatedScript (Join-Path $RepoRoot 'scripts\install-service.ps1') $a
+        if ($code -ne 0) { throw "service refresh failed (exit $code). Log: $env:ProgramData\Xenarch-install.log" }
     }
 } finally { Pop-Location }
 Write-Step "Updated."

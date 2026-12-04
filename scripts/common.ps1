@@ -38,6 +38,21 @@ function Assert-WindowsSupported {
     }
 }
 
+function ConvertTo-QuotedArg([string]$a) {
+    # Windows PowerShell 5.1's Start-Process joins -ArgumentList without quoting, which breaks paths
+    # containing spaces (e.g. "hosted agents"). Quote explicitly using Windows command-line rules.
+    if ($a -notmatch '[\s"]' -and $a -ne '') { return $a }
+    return '"' + ($a -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
+}
+
+function Invoke-ElevatedScript([string]$ScriptPath, [string[]]$ScriptArgs = @()) {
+    # Runs a script in an elevated Windows PowerShell and returns its exit code.
+    $all = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $ScriptPath) + $ScriptArgs
+    $argLine = ($all | ForEach-Object { ConvertTo-QuotedArg $_ }) -join ' '
+    $p = Start-Process powershell.exe -Verb RunAs -ArgumentList $argLine -Wait -PassThru
+    return $p.ExitCode
+}
+
 function Get-UvPath {
     $uv = Get-Command uv -ErrorAction SilentlyContinue
     if ($uv) { return $uv.Source }
