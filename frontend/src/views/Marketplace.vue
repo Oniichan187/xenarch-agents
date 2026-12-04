@@ -9,6 +9,30 @@ const f = reactive<any>({
   pcie_bw_min: null, cuda_min: null, reliability_min: 0.95, country: '', rent_type: 'on-demand', verified_only: true,
   storage_gb: 40, order: 'dph_total', limit: 64,
 })
+// Vast.ai gpu_name values (exact match). Names seen in search results are added automatically.
+const KNOWN_GPUS = ['RTX 3060', 'RTX 3070', 'RTX 3080', 'RTX 3090', 'RTX 4070', 'RTX 4080', 'RTX 4090', 'RTX 5090',
+  'RTX A4000', 'RTX A5000', 'RTX A6000', 'RTX 6000Ada', 'L4', 'L40', 'L40S', 'A40', 'A100 PCIE', 'A100 SXM4',
+  'H100 PCIE', 'H100 SXM', 'H100 NVL', 'H200', 'Tesla V100']
+const seenGpus = ref<string[]>(JSON.parse(localStorage.getItem('xenarch.gpuNames') || '[]'))
+const gpuNames = computed(() => [...new Set([...KNOWN_GPUS, ...seenGpus.value])].sort())
+const usd = (v: number) => `$${v}`
+const numericFilters = [
+  { key: 'num_gpus_min', label: 'Min GPUs', values: [1, 2, 4, 8] },
+  { key: 'gpu_ram_gb_min', label: 'Min VRAM / GPU', values: [8, 12, 16, 24, 32, 40, 48, 80], fmt: (v: number) => `${v} GB` },
+  { key: 'total_vram_gb_min', label: 'Min total VRAM', values: [16, 24, 48, 80, 96, 160, 320, 640], fmt: (v: number) => `${v} GB` },
+  { key: 'max_dph', label: 'Max $/h', values: [0.1, 0.2, 0.3, 0.5, 0.75, 1, 1.5, 2, 3, 5, 10], fmt: usd },
+  { key: 'max_dph_per_gb_vram', label: 'Max $/h per GB VRAM', values: [0.005, 0.01, 0.015, 0.02, 0.03, 0.05], fmt: usd },
+  { key: 'cpu_cores_min', label: 'Min CPU cores', values: [4, 8, 16, 32, 64] },
+  { key: 'cpu_ram_gb_min', label: 'Min RAM', values: [16, 32, 64, 128, 256], fmt: (v: number) => `${v} GB` },
+  { key: 'disk_gb_min', label: 'Min disk', values: [20, 50, 100, 200, 500, 1000], fmt: (v: number) => `${v} GB` },
+  { key: 'inet_down_min', label: 'Min download', values: [100, 250, 500, 1000, 2000], fmt: (v: number) => `${v} Mbit/s` },
+  { key: 'pcie_bw_min', label: 'Min PCIe BW', values: [3, 6, 12, 24], fmt: (v: number) => `${v} GB/s` },
+  { key: 'cuda_min', label: 'Min CUDA', values: [11.8, 12.0, 12.1, 12.4, 12.6, 12.8] },
+  { key: 'reliability_min', label: 'Min reliability', values: [0.9, 0.95, 0.98, 0.99], fmt: (v: number) => `${v * 100}%` },
+]
+const countries = [['DE', 'Germany'], ['NL', 'Netherlands'], ['FR', 'France'], ['GB', 'United Kingdom'], ['SE', 'Sweden'],
+  ['NO', 'Norway'], ['FI', 'Finland'], ['PL', 'Poland'], ['CZ', 'Czechia'], ['ES', 'Spain'], ['IT', 'Italy'], ['CH', 'Switzerland'],
+  ['US', 'United States'], ['CA', 'Canada'], ['JP', 'Japan'], ['KR', 'South Korea'], ['SG', 'Singapore'], ['AU', 'Australia']]
 const offers = ref<any[]>([])
 const fetchedAt = ref<number | null>(null)
 const busy = ref(false)
@@ -28,6 +52,10 @@ async function search() {
     for (const [k, v] of Object.entries(f)) if (v !== null && v !== '') body[k] = v
     const r = await api('/vast/offers', { body })
     offers.value = r.offers
+    const names = new Set(seenGpus.value)
+    for (const o of r.offers) if (o.gpu_name && o.gpu_name !== 'unknown') names.add(o.gpu_name)
+    seenGpus.value = [...names]
+    localStorage.setItem('xenarch.gpuNames', JSON.stringify(seenGpus.value))
     fetchedAt.value = r.fetched_at
   } catch (e) {
     error.value = errMsg(e)
@@ -63,22 +91,15 @@ function done(r: any) {
         {{ p.label }}: {{ p.status }}</span>
     </div>
     <div class="form">
-      <label class="f">GPU model<input v-model="f.gpu_name" placeholder="RTX 3090" /></label>
-      <label class="f">Min GPUs<input v-model.number="f.num_gpus_min" type="number" /></label>
-      <label class="f">Min VRAM / GPU (GB)<input v-model.number="f.gpu_ram_gb_min" type="number" /></label>
-      <label class="f">Min total VRAM (GB)<input v-model.number="f.total_vram_gb_min" type="number" /></label>
-      <label class="f">Max $/h<input v-model.number="f.max_dph" type="number" step="0.01" /></label>
-      <label class="f">Max $/h per GB VRAM<input v-model.number="f.max_dph_per_gb_vram" type="number" step="0.001" /></label>
-      <label class="f">Min CPU cores<input v-model.number="f.cpu_cores_min" type="number" /></label>
-      <label class="f">Min RAM (GB)<input v-model.number="f.cpu_ram_gb_min" type="number" /></label>
-      <label class="f">Min disk (GB)<input v-model.number="f.disk_gb_min" type="number" /></label>
-      <label class="f">Min download (Mbit/s)<input v-model.number="f.inet_down_min" type="number" /></label>
-      <label class="f">Min PCIe BW (GB/s)<input v-model.number="f.pcie_bw_min" type="number" /></label>
-      <label class="f">Min CUDA<input v-model.number="f.cuda_min" type="number" step="0.1" /></label>
-      <label class="f">Min reliability<input v-model.number="f.reliability_min" type="number" step="0.01" /></label>
-      <label class="f">Country (ISO)<input v-model="f.country" placeholder="DE" /></label>
+      <label class="f">GPU model<select v-model="f.gpu_name"><option value="">any</option>
+        <option v-for="g in gpuNames" :key="g" :value="g">{{ g }}</option></select></label>
+      <label v-for="d in numericFilters" :key="d.key" class="f">{{ d.label }}<select v-model="f[d.key]">
+        <option :value="null">any</option>
+        <option v-for="v in d.values" :key="v" :value="v">{{ d.fmt ? d.fmt(v) : v }}</option></select></label>
+      <label class="f">Country<select v-model="f.country"><option value="">any</option>
+        <option v-for="c in countries" :key="c[0]" :value="c[0]">{{ c[0] }} – {{ c[1] }}</option></select></label>
       <label class="f">Rent type<select v-model="f.rent_type"><option>on-demand</option><option value="bid">interruptible (bid)</option><option>reserved</option></select></label>
-      <label class="f">Storage for price (GB)<input v-model.number="f.storage_gb" type="number" /></label>
+      <label class="f">Storage for price (GB)<select v-model="f.storage_gb"><option v-for="v in [10, 20, 40, 80, 150, 300, 500]" :key="v" :value="v">{{ v }} GB</option></select></label>
       <label class="f"><span><input v-model="f.verified_only" type="checkbox" /> verified hosts only</span></label>
       <button class="primary" :disabled="busy" @click="search">{{ busy ? 'Searching…' : 'Search offers' }}</button>
     </div>
