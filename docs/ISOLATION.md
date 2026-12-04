@@ -30,7 +30,22 @@ boundaries for unknown executables or unrestricted agents. Xenarch therefore use
   `Copy-VMFile` call that enables the guest service interface only for the duration of the copy. Exports
   go to the project's `quarantine-export` folder and are never opened automatically.
 
-## Provisioning a golden image (manual, documented, not yet automated)
+## Provisioning a golden image
+
+**Automated:** `scripts\build-golden-image.ps1` (run unelevated; it elevates itself). It verifies the
+Ubuntu Server 24.04 ISO against the official SHA256SUMS (uses the newest matching ISO in `Downloads`, or
+downloads it), installs Ubuntu unattended (autoinstall, one "yes" on the VM console), runs
+`guest/linux/provision.sh` on first boot via the temporary *Default Switch* (NAT), installs the
+dedicated pane key `%USERPROFILE%\.ssh\xenarch_guest`, sets the static agent IP `172.30.86.10`,
+disables cloud-init and powers off. It then pins the guest host key into
+`%ProgramData%\Xenarch\run\guest_known_hosts` (read during provisioning on the host-local NAT switch:
+trust on first use), stores the read-only image in `images\`, writes the non-secret
+`%ProgramData%\Xenarch\guest-env.cmd` and restarts the service. No guest account has a password.
+Status: written and statically checked; first real run pending.
+
+Limitation: the IP is fixed in the image, so only one agent VM from it may run at a time.
+
+**Manual alternative:**
 
 1. Create a temporary *External* or NAT switch **only for provisioning**.
 2. Install Debian 12 / Ubuntu 24.04 in a Gen 2 VM, attach the temporary switch.

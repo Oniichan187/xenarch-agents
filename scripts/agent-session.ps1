@@ -38,7 +38,11 @@ try {
         $ssh = (Get-Command ssh.exe -ErrorAction Stop).Source
         $remote = "cd ~/workspaces/$($t.agent_id) 2>/dev/null || mkdir -p ~/workspaces/$($t.agent_id) && cd ~/workspaces/$($t.agent_id); exec qwen " +
                   (($qwenArgs | ForEach-Object { "'" + ($_ -replace "'", "'\''") + "'" }) -join ' ')
-        & $ssh -t -o "UserKnownHostsFile=$($t.guest_known_hosts)" -o StrictHostKeyChecking=yes `
+        # Dedicated key created by build-golden-image.ps1; falls back to the default identities.
+        $idArgs = @()
+        $guestKey = Join-Path $env:USERPROFILE '.ssh\xenarch_guest'
+        if (Test-Path $guestKey) { $idArgs = @('-i', $guestKey, '-o', 'IdentitiesOnly=yes') }
+        & $ssh -t @idArgs -o "UserKnownHostsFile=$($t.guest_known_hosts)" -o StrictHostKeyChecking=yes `
             -o "SetEnv=OPENAI_BASE_URL=$($t.base_url) OPENAI_MODEL=$($t.model) OPENAI_API_KEY=$($t.token)" `
             $t.guest_ssh_target $remote
         $code = $LASTEXITCODE
