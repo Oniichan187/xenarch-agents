@@ -16,7 +16,12 @@ if ((Read-Host "Remove the Xenarch service and program files? [y/N]") -notmatch 
 Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.CommandLine -like '*xenarch.cli*' } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false }
-if (Get-LocalUser -Name $ServiceAccount -ErrorAction SilentlyContinue) { Remove-LocalUser -Name $ServiceAccount }
+if (Get-LocalUser -Name $ServiceAccount -ErrorAction SilentlyContinue) {
+    # Drop the account's user rights first, otherwise the policy keeps an orphaned SID.
+    Initialize-LsaRights
+    [Xenarch.LsaRights]::RemoveAll("$env:COMPUTERNAME\$ServiceAccount")
+    Remove-LocalUser -Name $ServiceAccount
+}
 if (Test-Path $ServiceRoot) { Remove-Item -LiteralPath $ServiceRoot -Recurse -Force }
 if (Test-Path $ServiceMarker) { Remove-Item -LiteralPath $ServiceMarker -Force }
 if ($RemoveData) {

@@ -10,6 +10,7 @@
   * Creates %ProgramData%\Xenarch with an ACL granting only SYSTEM, Administrators and xenarch-svc.
     The interactive user gets read access to run\management.token and run\launcher.token only.
   * Registers a scheduled task that starts the service at boot as xenarch-svc.
+  * Grants the account "Log on as a batch job" and denies interactive, RDP and network logon.
   * -EnableHyperV adds xenarch-svc to 'Hyper-V Administrators' so the VM controller works.
   The vault (DPAPI) then decrypts secrets only in the xenarch-svc security context.
 #>
@@ -54,6 +55,14 @@ else {
 $adminGroup = (Get-LocalGroup -SID 'S-1-5-32-544').Name
 if (Get-LocalGroupMember -Group $adminGroup -Member $ServiceAccount -ErrorAction SilentlyContinue) {
     Remove-LocalGroupMember -Group $adminGroup -Member $ServiceAccount
+}
+# A task that runs "whether the user is logged on or not" needs "Log on as a batch job"; without it the
+# task silently never starts (LastTaskResult 0x41303). The account never needs an interactive session.
+Initialize-LsaRights
+$qualified = "$env:COMPUTERNAME\$ServiceAccount"
+[Xenarch.LsaRights]::Grant($qualified, 'SeBatchLogonRight')
+foreach ($r in @('SeDenyInteractiveLogonRight', 'SeDenyRemoteInteractiveLogonRight', 'SeDenyNetworkLogonRight')) {
+    [Xenarch.LsaRights]::Grant($qualified, $r)
 }
 if ($EnableHyperV) {
     $hvGroup = (Get-LocalGroup -SID 'S-1-5-32-578').Name
@@ -116,11 +125,18 @@ if (-not (Test-Path (Join-Path $ServiceHome 'run\management.token'))) {
     $svcLog = Join-Path $ServiceHome 'logs\service.log'
     Write-Warn "The service did not start within 60 s. Last lines of ${svcLog}:"
     if (Test-Path $svcLog) { Get-Content $svcLog -Tail 25 } else { Write-Host '(no service log yet)' }
-    Get-ScheduledTaskInfo -TaskName $TaskName | Format-List LastRunTime, LastTaskResult
+    $info = Get-ScheduledTaskInfo -TaskName $TaskName
+    Write-Host ("Task state: {0}; last run: {1}; last result: 0x{2:X}" -f (Get-ScheduledTask -TaskName $TaskName).State, $info.LastRunTime, $info.LastTaskResult)
+    try {
+        Get-WinEvent -LogName 'Microsoft-Windows-TaskScheduler/Operational' -MaxEvents 300 -ErrorAction Stop |
+            Where-Object { $_.Message -like "*$TaskName*" } | Select-Object -First 8 |
+            ForEach-Object { Write-Host ("  [{0}] {1}: {2}" -f $_.TimeCreated, $_.Id, ($_.Message -replace '\s+', ' ')) }
+    } catch { Write-Host '  (Task Scheduler history is disabled; enable it in taskschd.msc for details)' }
+    throw "The service did not start. See the lines above."
 }
 @{ installed_at = (Get-Date).ToString('o'); account = $ServiceAccount; root = $ServiceRoot; hyperv = [bool]$EnableHyperV } |
     ConvertTo-Json | Set-Content -LiteralPath $ServiceMarker -Encoding UTF8
 Set-Acl2 $ServiceMarker @('/grant', "${InteractiveUser}:(R)")
-Write-Step "Service installed. Note: the account still has a normal logon right; restrict 'Deny log on locally' via secpol.msc if desired."
+Write-Step "Service installed and running as $ServiceAccount (batch logon only; interactive, RDP and network logon denied)."
 Stop-Transcript | Out-Null
 exit 0

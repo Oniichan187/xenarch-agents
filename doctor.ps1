@@ -32,7 +32,11 @@ $svc = Test-ServiceInstalled
 Check 'Isolated service installed' $svc $(if ($svc) { "$ServiceHome" } else { 'dev mode: vault not isolated (setup.ps1 -InstallService)' }) -Warn
 if ($svc) {
     $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-    Check 'Service task' ([bool]$task) $(if ($task) { "$($task.State) as $($task.Principal.UserId)" } else { 'missing' })
+    if ($task) { Check 'Service task' $true "$($task.State) as $($task.Principal.UserId)" }
+    elseif (Test-IsAdmin) { Check 'Service task' $false 'missing (re-run setup.ps1 -InstallService)' }
+    else { Check 'Service task' $false 'not visible without Administrator (tasks of other accounts are hidden); see port checks' -Warn }
+    $tok = Join-Path $ServiceHome 'run\management.token'
+    Check 'Service started once' (Test-Path -LiteralPath $tok) $(if (Test-Path -LiteralPath $tok) { 'management token present' } else { 'no management token yet: service never ran' })
     $vaultReadable = $true
     try { $null = Get-ChildItem -LiteralPath (Join-Path $ServiceHome 'vault') -ErrorAction Stop } catch { $vaultReadable = $false }
     Check 'Vault not readable by this user' (-not $vaultReadable) 'ACL isolation of the vault directory'

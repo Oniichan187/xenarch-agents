@@ -53,6 +53,46 @@ function Invoke-ElevatedScript([string]$ScriptPath, [string[]]$ScriptArgs = @())
     return $p.ExitCode
 }
 
+function Initialize-LsaRights {
+    if ('Xenarch.LsaRights' -as [type]) { return }
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+namespace Xenarch {
+public static class LsaRights {
+    [StructLayout(LayoutKind.Sequential)] struct LSA_UNICODE_STRING { public ushort Length; public ushort MaximumLength; public IntPtr Buffer; }
+    [StructLayout(LayoutKind.Sequential)] struct LSA_OBJECT_ATTRIBUTES { public int Length; public IntPtr RootDirectory; public IntPtr ObjectName; public uint Attributes; public IntPtr SecurityDescriptor; public IntPtr SecurityQualityOfService; }
+    [DllImport("advapi32.dll")] static extern uint LsaOpenPolicy(IntPtr system, ref LSA_OBJECT_ATTRIBUTES attr, uint access, out IntPtr handle);
+    [DllImport("advapi32.dll")] static extern uint LsaAddAccountRights(IntPtr h, byte[] sid, LSA_UNICODE_STRING[] rights, uint count);
+    [DllImport("advapi32.dll")] static extern uint LsaRemoveAccountRights(IntPtr h, byte[] sid, bool all, LSA_UNICODE_STRING[] rights, uint count);
+    [DllImport("advapi32.dll")] static extern uint LsaClose(IntPtr h);
+    [DllImport("advapi32.dll")] static extern int LsaNtStatusToWinError(uint status);
+    const uint POLICY_ALL = 0x00F0FFF;
+    const uint STATUS_OBJECT_NAME_NOT_FOUND = 0xC0000034;
+    static byte[] Sid(string account) {
+        var sid = (SecurityIdentifier)new NTAccount(account).Translate(typeof(SecurityIdentifier));
+        var b = new byte[sid.BinaryLength]; sid.GetBinaryForm(b, 0); return b;
+    }
+    static void Check(uint st) { if (st != 0) throw new System.ComponentModel.Win32Exception(LsaNtStatusToWinError(st)); }
+    static IntPtr Open() { var a = new LSA_OBJECT_ATTRIBUTES(); IntPtr h; Check(LsaOpenPolicy(IntPtr.Zero, ref a, POLICY_ALL, out h)); return h; }
+    static LSA_UNICODE_STRING Str(string s) {
+        var u = new LSA_UNICODE_STRING(); u.Buffer = Marshal.StringToHGlobalUni(s);
+        u.Length = (ushort)(s.Length * 2); u.MaximumLength = (ushort)(u.Length + 2); return u;
+    }
+    public static void Grant(string account, string right) {
+        var h = Open(); var r = new[] { Str(right) };
+        try { Check(LsaAddAccountRights(h, Sid(account), r, 1)); } finally { Marshal.FreeHGlobal(r[0].Buffer); LsaClose(h); }
+    }
+    public static void RemoveAll(string account) {
+        var h = Open();
+        try { uint st = LsaRemoveAccountRights(h, Sid(account), true, null, 0); if (st != STATUS_OBJECT_NAME_NOT_FOUND) Check(st); } finally { LsaClose(h); }
+    }
+}
+}
+'@
+}
+
 function Get-UvPath {
     $uv = Get-Command uv -ErrorAction SilentlyContinue
     if ($uv) { return $uv.Source }

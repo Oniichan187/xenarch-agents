@@ -38,7 +38,7 @@ malicious content inside analyzed files or MCP output, malicious web pages in th
 * **SSH host keys of rented instances are trusted on first use** (`accept-new`, per-instance known_hosts).
 * **Windows 10 without ESU is unpatched** since 2025-10-14; VM isolation cannot compensate.
 * Hypervisor escape vulnerabilities exist; Hyper-V isolation reduces but does not eliminate risk.
-* The `xenarch-svc` account keeps a normal logon right unless you deny it (secpol: "Deny log on locally").
+* The `xenarch-svc` account gets only "Log on as a batch job" (needed by the scheduled task); local, RDP and network logon are explicitly denied. `uninstall.ps1` removes these rights again.
 
 ## Development rules
 
