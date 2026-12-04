@@ -30,9 +30,22 @@ def migrate(bat: str, profile_name: str) -> int:
         return 2
     s = get_settings()
     token = (s.run_dir / "management.token").read_text(encoding="utf-8").strip()
-    pin = getpass.getpass("Xenarch confirmation PIN: ")
     url = f"http://127.0.0.1:{s.management_port}"
     with httpx.Client(base_url=url, headers={"Authorization": f"Bearer {token}"}, timeout=20, trust_env=False) as c:
+        if not c.get("/api/status").json().get("pin_set"):
+            print("No confirmation PIN is set yet. Choose one now (min. 6 characters, input is hidden).")
+            print("It is required for every payment and secret change; Xenarch cannot recover it.")
+            new = getpass.getpass("New PIN: ")
+            if new != getpass.getpass("Repeat PIN: "):
+                print("The PINs do not match. Nothing was changed.")
+                return 1
+            r = c.post("/api/security/pin", json={"new_pin": new})
+            if r.status_code != 200:
+                print(f"Setting the PIN failed: {r.status_code} {r.json().get('detail')}")
+                return 1
+            pin = new
+        else:
+            pin = getpass.getpass("Xenarch confirmation PIN: ")
         r = c.post("/api/secrets", json={"kind": "inference", "id": profile_name, "value": vals["OPENAI_API_KEY"],
                                          "pin": pin})
         if r.status_code != 200:
