@@ -27,6 +27,7 @@ param(
     [int]$DiskGB = 40,
     [int]$TimeoutMinutes = 120,
     [int]$MemoryMB = 2048,
+    [ValidateSet('auto', 'provision', 'pin')][string]$Stage = 'auto',
     [string]$PublicKeyPath
 )
 . "$PSScriptRoot\common.ps1"
@@ -46,7 +47,7 @@ if (-not (Test-IsAdmin)) {
             Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
     }
     $a = @('-PublicKeyPath', "$key.pub", '-GuestIp', $GuestIp, '-HostIp', $HostIp, '-ImageName', $ImageName,
-           '-DiskGB', "$DiskGB", '-TimeoutMinutes', "$TimeoutMinutes", '-MemoryMB', "$MemoryMB")
+           '-DiskGB', "$DiskGB", '-TimeoutMinutes', "$TimeoutMinutes", '-MemoryMB', "$MemoryMB", '-Stage', $Stage)
     if ($IsoPath) { $a += @('-IsoPath', $IsoPath) }
     exit (Invoke-ElevatedScript $PSCommandPath $a)
 }
@@ -78,10 +79,9 @@ if (Test-Path $target) { throw "$target already exists. Delete it (and VMs based
 if (-not (Get-VMSwitch -Name 'Default Switch' -ErrorAction SilentlyContinue)) {
     throw "Hyper-V 'Default Switch' (NAT) not found. It is needed only during provisioning for internet access."
 }
-if (-not (Get-VMSwitch -Name 'Xenarch-Agent' -ErrorAction SilentlyContinue)) {
-    Write-Step "Creating Xenarch networks"
-    & (Join-Path $PSScriptRoot 'setup-hyperv-network.ps1') -HostIp $HostIp
-}
+# Always (idempotent): an earlier run may have created the switches but failed before the firewall rules.
+Write-Step "Xenarch networks and firewall rules"
+& (Join-Path $PSScriptRoot 'setup-hyperv-network.ps1') -HostIp $HostIp
 
 # ---- ISO -----------------------------------------------------------------------------------------------
 Write-Step "Ubuntu ISO"
@@ -188,13 +188,17 @@ autoinstall:
 
 $seed = Join-Path $buildDir 'seed.vhdx'
 $disk = Join-Path $buildDir 'golden.vhdx'
-# Resume: an earlier run already installed Ubuntu (VM off, disk well past the empty size) -> skip the install.
-$resume = $false
+# Resume: build stages are recorded in state.txt (installed -> provisioned). -Stage overrides the detection.
+$stateFile = Join-Path $buildDir 'state.txt'
 $existing = Get-VM -Name $vmName -ErrorAction SilentlyContinue
-if ($existing -and $existing.State -eq 'Off' -and (Test-Path $disk) -and (Get-VHD -Path $disk).FileSize -gt 3GB) {
-    Write-Step "Ubuntu is already installed in $vmName from an earlier run; continuing with provisioning"
-    $resume = $true
+$state = if ($existing -and $existing.State -eq 'Off' -and (Test-Path $stateFile)) { (Get-Content -LiteralPath $stateFile -Raw).Trim() } else { '' }
+if (-not $state -and $existing -and $existing.State -eq 'Off' -and (Test-Path $disk) -and (Get-VHD -Path $disk).FileSize -gt 3GB) { $state = 'installed' }
+if ($Stage -ne 'auto') {
+    if (-not $existing) { throw "-Stage $Stage needs the build VM '$vmName' from an earlier run." }
+    if ($existing.State -ne 'Off') { Stop-VM -Name $vmName -Force }
+    $state = @{ provision = 'installed'; pin = 'provisioned' }[$Stage]
 }
+if ($state) { Write-Step "Resuming build of $vmName (stage done: $state)" }
 function Wait-VMOff([int]$minutes, [scriptblock]$whileRunning) {
     $deadline = (Get-Date).AddMinutes($minutes)
     while ((Get-Date) -lt $deadline) {
@@ -204,7 +208,7 @@ function Wait-VMOff([int]$minutes, [scriptblock]$whileRunning) {
     }
     return $false
 }
-if (-not $resume) {
+if (-not $state) {
 # Remove leftovers of an earlier, failed run.
 if (Get-VM -Name $vmName -ErrorAction SilentlyContinue) {
     Stop-VM -Name $vmName -TurnOff -Force -ErrorAction SilentlyContinue
@@ -249,9 +253,12 @@ if (-not (Wait-VMOff $TimeoutMinutes $null)) { throw "Installation did not finis
 if ((Get-VHD -Path $disk).FileSize -lt 3GB) {
     throw "The VM powered off but Ubuntu was not installed (disk almost empty). Was 'yes' typed at the autoinstall prompt? Re-run the script."
 }
+Set-Content -LiteralPath $stateFile -Value 'installed'
+$state = 'installed'
 }
 
 # ---- First boot: provisioning --------------------------------------------------------------------------
+if ($state -eq 'installed') {
 Write-Step "First boot: provisioning tools (Qwen Code, jadx, apktool, radare2, yara, capa, floss)"
 # The installer may already have ejected the ISO; then the drive object is stale. Boot order decides anyway.
 foreach ($d in @(Get-VMDvdDrive -VMName $vmName)) {
@@ -260,23 +267,45 @@ foreach ($d in @(Get-VMDvdDrive -VMName $vmName)) {
 }
 Get-VMHardDiskDrive -VMName $vmName | Where-Object { $_.Path -eq $seed } | Remove-VMHardDiskDrive
 Set-VMFirmware -VMName $vmName -FirstBootDevice (Get-VMHardDiskDrive -VMName $vmName | Where-Object { $_.Path -eq $disk } | Select-Object -First 1)
+Connect-VMNetworkAdapter -VMName $vmName -SwitchName 'Default Switch'
 Start-VM -Name $vmName
-$script:hostKey = $null
-$scan = {
-    # The provisioning boot is on the local NAT switch; the host key is read from there (trust on first use
-    # on a host-local network) and pinned for the agent IP. The last successful scan wins.
-    $ip = (Get-VMNetworkAdapter -VMName $vmName).IPAddresses | Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' } | Select-Object -First 1
-    if ($ip) {
-        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        $k = & ssh-keyscan.exe -T 5 -t ed25519 $ip 2>$null | Where-Object { $_ -match '^\S+ ssh-ed25519 ' } | Select-Object -First 1
-        $ErrorActionPreference = $prev
-        if ($k) { $script:hostKey = ($k -split ' ', 2)[1] }
-    }
-}
-if (-not (Wait-VMOff $TimeoutMinutes $scan)) {
+if (-not (Wait-VMOff $TimeoutMinutes $null)) {
     throw "Provisioning did not finish within $TimeoutMinutes minutes. The console window shows the error (log: /var/log/xenarch-provision.log)."
 }
-if (-not $script:hostKey) { throw "Could not read the guest SSH host key during provisioning." }
+Set-Content -LiteralPath $stateFile -Value 'provisioned'
+$state = 'provisioned'
+}
+
+# ---- Pin the guest host key over the agent network ----------------------------------------------------
+# Boots the provisioned image on Xenarch-Agent (no internet), which also proves the static IP works.
+# ssh-keyscan of Windows OpenSSH 9.5 cannot negotiate with Ubuntu 24.04 (sntrup761 KEX), so a no-auth ssh
+# login attempt records the key in a temporary known_hosts file instead. Trust on first use on a
+# host-only network that only this VM is attached to.
+Write-Step "Reading the guest SSH host key at $GuestIp (agent network)"
+Connect-VMNetworkAdapter -VMName $vmName -SwitchName 'Xenarch-Agent'
+Start-VM -Name $vmName
+$probeFile = Join-Path $buildDir 'probe_known_hosts'
+$hostKey = $null
+$deadline = (Get-Date).AddMinutes(10)
+while ((Get-Date) -lt $deadline -and -not $hostKey) {
+    Start-Sleep 10
+    Remove-Item -LiteralPath $probeFile -ErrorAction SilentlyContinue
+    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    & ssh.exe -F NUL -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new `
+        -o "UserKnownHostsFile=$probeFile" -o GlobalKnownHostsFile=NUL -o HostKeyAlgorithms=ssh-ed25519 `
+        -o KexAlgorithms=curve25519-sha256 -o PreferredAuthentications=none -o IdentitiesOnly=yes `
+        "xenarch-keyprobe@$GuestIp" exit 2>&1 | Out-Null
+    $ErrorActionPreference = $prev
+    if (Test-Path $probeFile) {
+        $line = Get-Content -LiteralPath $probeFile | Where-Object { $_ -match '^\S+ ssh-ed25519 \S+' } | Select-Object -First 1
+        if ($line) { $hostKey = ($line -split ' ')[1..2] -join ' ' }
+    }
+}
+Stop-VM -Name $vmName -Force
+if (-not $hostKey) {
+    throw "The provisioned VM did not answer SSH at $GuestIp within 10 minutes. Provisioning may have failed (see the console / /var/log/xenarch-provision.log); re-run with -Stage provision only if it never completed."
+}
+$script:hostKey = $hostKey
 
 # ---- Finalize ------------------------------------------------------------------------------------------
 Write-Step "Finalizing golden image"
