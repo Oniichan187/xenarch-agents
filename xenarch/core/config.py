@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     # Optional second proxy listener bound to the Hyper-V internal switch host address.
     guest_proxy_host: str | None = None
     guest_proxy_port: int = 8767
+    # SSH target of the agent VM (user@ip) and its pinned known_hosts file, for guest-runtime agents.
+    guest_ssh_target: str | None = None
+    guest_known_hosts: str | None = None
     vast_api_url: str = "https://console.vast.ai"
     # Insecure same-user mode: proxy/vault run as the interactive user. Disabled by default;
     # the management API refuses to store upstream secrets unless the user opts in explicitly.

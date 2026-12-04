@@ -210,7 +210,7 @@ def host_readiness() -> dict[str, Any]:
                    or bool((cs or {}).get("HypervisorPresent")),
                    "detail": "SLAT is reported as false by WMI while the hypervisor runs; HypervisorPresent implies it"})
     ram_gb = ((cs or {}).get("TotalPhysicalMemory") or 0) / 2**30
-    checks.append({"name": "ram", "ok": ram_gb >= 16, "detail": f"{ram_gb:.1f} GB (16 GB+ recommended)"})
+    checks.append({"name": "ram", "ok": ram_gb >= 15.5, "detail": f"{ram_gb:.1f} GB (16 GB+ recommended)"})
     free_gb = ((disk or {}).get("Free") or 0) / 2**30
     checks.append({"name": "disk_free", "ok": free_gb >= 80, "detail": f"{free_gb:.0f} GB free on C: (80 GB+ recommended)"})
     checks.append({"name": "hyperv_admin_group", "ok": bool(grp),

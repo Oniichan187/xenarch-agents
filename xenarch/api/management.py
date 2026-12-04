@@ -644,8 +644,9 @@ def create_management_app(state: AppState) -> FastAPI:
             model = a["model"] or profile.models[0]
             if model not in profile.models:
                 raise HTTPException(400, f"agent {a['name']}: model {model} not offered by profile")
-            if a["runtime"] == "guest" and not s.guest_proxy_host:
-                raise HTTPException(400, "guest runtime requires XENARCH_GUEST_PROXY_HOST (Hyper-V internal switch)")
+            if a["runtime"] == "guest" and not (s.guest_proxy_host and s.guest_ssh_target and s.guest_known_hosts):
+                raise HTTPException(400, "guest runtime requires XENARCH_GUEST_PROXY_HOST, XENARCH_GUEST_SSH_TARGET and "
+                                         "XENARCH_GUEST_KNOWN_HOSTS (see docs/ISOLATION.md)")
             await state.tokens.revoke_for_agent(aid)
             _tid, token = await state.tokens.issue(f"agent:{a['name']}", agent_id=aid, allowed_profiles=[profile.id],
                                                    allowed_models=[model], ttl_seconds=24 * 3600)
@@ -661,6 +662,8 @@ def create_management_app(state: AppState) -> FastAPI:
                 "token": token, "approval_mode": a["approval_mode"], "instructions": a["instructions"],
                 "context_limit": a["context_limit"], "mcp_config": mcp, "allowed_mcps": list(mcp["mcpServers"]),
                 "session_id": session_id, "resume": resume,
+                "guest_ssh_target": s.guest_ssh_target if a["runtime"] == "guest" else None,
+                "guest_known_hosts": s.guest_known_hosts if a["runtime"] == "guest" else None,
             })
             await state.agents.set_status(aid, "launching", session_id)
         state.launcher_jobs.append({"type": "launch", "tickets": tickets})
