@@ -1,0 +1,81 @@
+# --- Legacy files from the pre-Xenarch prototype (contain plaintext secrets / endpoints) ---
+/Qwen-Agent.bat
+/Test-Verbindung.bat
+/1_Installieren.bat
+/LIESMICH.txt
+/diag.txt
+/qwen-server.crt
+
+# --- Secrets ---
+.env
+.env.*
+*.key
+*.pem
+*.pfx
+*.p12
+*.crt
+*.dpapi
+secrets/
+vault/
+
+# --- Local state, databases, logs ---
+/data/
+*.db
+*.sqlite
+*.sqlite3
+*.log
+logs/
+
+# --- Analysis artifacts (never commit samples or private results) ---
+*.apk
+*.apks
+*.xapk
+*.aab
+*.dex
+*.exe
+*.dll
+*.sys
+*.so
+*.msi
+*.jar
+*.dmp
+*.pcap
+*.pcapng
+projects/
+quarantine/
+staging/
+
+# --- VM images and checkpoints ---
+*.vhd
+*.vhdx
+*.avhd
+*.avhdx
+*.iso
+*.vmcx
+*.vmrs
+*.vmgs
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+
+# --- Node ---
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

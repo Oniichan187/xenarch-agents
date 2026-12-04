@@ -1,0 +1,9 @@
+title = "Xenarch gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Deliberate dummy secrets used by leak tests; never real credentials"
+paths = ['''tests/test_vault_logging\.py''']
+regexes = ['''DUMMY''', '''sk-abc''']
