@@ -87,8 +87,11 @@ Write-Step "Ubuntu ISO"
 $sumsUrl = 'https://releases.ubuntu.com/24.04/SHA256SUMS'
 $prevProgress = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
 $sums = (Invoke-WebRequest -UseBasicParsing -Uri $sumsUrl).Content
+# Windows PowerShell returns byte[] when the server sends no charset.
+if ($sums -is [byte[]]) { $sums = [Text.Encoding]::ASCII.GetString($sums) }
 $ProgressPreference = $prevProgress
-$line = ($sums -split "`n") | Where-Object { $_ -match 'live-server-amd64\.iso\s*$' } | Select-Object -First 1
+# The file lists several point releases; the newest comes last.
+$line = ($sums -split "`n") | Where-Object { $_ -match 'live-server-amd64\.iso\s*$' } | Select-Object -Last 1
 if (-not $line -or $line -notmatch '^([0-9a-f]{64}) \*?(ubuntu-24\.04[.\d]*-live-server-amd64\.iso)') { throw "No live-server-amd64 entry in $sumsUrl" }
 $expected = $Matches[1]; $isoFile = $Matches[2]
 if (-not $IsoPath) {
