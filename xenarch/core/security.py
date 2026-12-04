@@ -25,7 +25,26 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def write_private_file(path: Path, content: str) -> None:
+def apply_private_acl(path: Path, readers: tuple[str, ...] = ()) -> None:
+    """Restrict a file to the current account, plus read access for the given accounts (Windows only).
+
+    Only the owner may rewrite the DACL of such a file, so the service grants the interactive user's
+    read access itself; an elevated installer cannot do it afterwards.
+    """
+    if os.name != "nt":
+        return
+    import subprocess
+
+    user = os.environ.get("USERNAME", "")
+    if not user:
+        return
+    args = ["icacls", str(path), "/inheritance:r", "/grant:r", f"{user}:(R,W,D)"]
+    for r in readers:
+        args += ["/grant:r", f"{r}:(R)"]
+    subprocess.run(args, capture_output=True, check=False)
+
+
+def write_private_file(path: Path, content: str, readers: tuple[str, ...] = ()) -> None:
     """Write a file readable only by the current account (best effort on Windows: icacls)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
@@ -35,16 +54,7 @@ def write_private_file(path: Path, content: str) -> None:
     except OSError:
         pass
     os.replace(tmp, path)
-    if os.name == "nt":
-        import subprocess
-
-        user = os.environ.get("USERNAME", "")
-        if user:
-            subprocess.run(
-                ["icacls", str(path), "/inheritance:r", "/grant:r", f"{user}:(R,W,D)"],
-                capture_output=True,
-                check=False,
-            )
+    apply_private_acl(path, readers)
 
 
 def hash_pin(pin: str, salt: bytes | None = None) -> str:

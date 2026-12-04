@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     # Insecure same-user mode: proxy/vault run as the interactive user. Disabled by default;
     # the management API refuses to store upstream secrets unless the user opts in explicitly.
     allow_same_user_mode: bool = False
+    # Accounts (DOMAIN\user, comma-separated) that may read run\management.token and run\launcher.token.
+    # Set by the installer for the interactive user; the service applies it because only the file's
+    # owner can change its ACL.
+    token_readers: str = ""
     upstream_timeout_s: float = 600.0
     upstream_connect_timeout_s: float = 15.0
     max_concurrency_per_profile: int = 4

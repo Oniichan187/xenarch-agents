@@ -71,12 +71,29 @@ if ($EnableHyperV) {
     }
 }
 
+if ($InteractiveUser -notmatch '^[\w.\- ]+\\[\w.\- ]+$') { throw "Unexpected account name format: $InteractiveUser" }
+
+# A running service locks files in .venv; stop it before copying.
+if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
+    Write-Step "Stopping running service"
+    Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    $prefix = $ServiceRoot.TrimEnd('\') + '\'
+    Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
+        Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Start-Sleep 2
+}
+
 Write-Step "Application files -> $ServiceRoot"
 New-Item -ItemType Directory -Force -Path $ServiceRoot | Out-Null
 # /XD also protects the service's own .venv and python dirs from /MIR purging on updates.
 & robocopy $RepoRoot $ServiceRoot /MIR /XD .git .venv python node_modules __pycache__ .pytest_cache .mypy_cache .ruff_cache `
     /XF '*.bat' 'LIESMICH.txt' 'diag.txt' '*.crt' /NFL /NDL /NJH /NJS | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE)" }
+# Non-secret service settings. Only the token file owner (xenarch-svc) can grant the interactive user
+# read access, so the service applies XENARCH_TOKEN_READERS itself at start.
+@('@echo off', "set `"XENARCH_TOKEN_READERS=$InteractiveUser`"") |
+    Set-Content -LiteralPath (Join-Path $ServiceRoot 'scripts\service-env.cmd') -Encoding ASCII
 $uv = Get-UvPath
 if (-not $uv) { throw "uv not found on PATH for the elevated session" }
 $env:UV_PYTHON_INSTALL_DIR = Join-Path $ServiceRoot 'python'
@@ -113,17 +130,13 @@ Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Se
 $pw = $null
 Start-ScheduledTask -TaskName $TaskName
 
-# Grant the interactive user read on the two token files once the service has created them.
-$deadline = (Get-Date).AddSeconds(60)
-while ((Get-Date) -lt $deadline -and -not (Test-Path (Join-Path $ServiceHome 'run\management.token'))) { Start-Sleep 2 }
-foreach ($f in @('management.token', 'launcher.token')) {
-    $p = Join-Path $ServiceHome "run\$f"
-    if (Test-Path $p) { Set-Acl2 $p @('/grant', "${InteractiveUser}:(R)") }
-    else { Write-Warn "$f not created yet; re-run this script after the service has started." }
-}
-if (-not (Test-Path (Join-Path $ServiceHome 'run\management.token'))) {
+# Wait until the management API listens (the service creates the tokens and their ACL before that).
+function Test-ServiceListening { [bool](Get-NetTCPConnection -State Listen -LocalPort 8765 -ErrorAction SilentlyContinue) }
+$deadline = (Get-Date).AddSeconds(90)
+while ((Get-Date) -lt $deadline -and -not (Test-ServiceListening)) { Start-Sleep 2 }
+if (-not (Test-ServiceListening)) {
     $svcLog = Join-Path $ServiceHome 'logs\service.log'
-    Write-Warn "The service did not start within 60 s. Last lines of ${svcLog}:"
+    Write-Warn "The service did not start within 90 s. Last lines of ${svcLog}:"
     if (Test-Path $svcLog) { Get-Content $svcLog -Tail 25 } else { Write-Host '(no service log yet)' }
     $info = Get-ScheduledTaskInfo -TaskName $TaskName
     Write-Host ("Task state: {0}; last run: {1}; last result: 0x{2:X}" -f (Get-ScheduledTask -TaskName $TaskName).State, $info.LastRunTime, $info.LastTaskResult)

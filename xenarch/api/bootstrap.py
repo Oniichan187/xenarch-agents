@@ -16,7 +16,7 @@ from xenarch.api.watchdog import run_watchdog
 from xenarch.budget.service import ActionService, BudgetService
 from xenarch.core.config import Settings, get_settings
 from xenarch.core.db import Database
-from xenarch.core.security import MGMT_TOKEN_PREFIX, hash_token, new_token, write_private_file
+from xenarch.core.security import MGMT_TOKEN_PREFIX, apply_private_acl, hash_token, new_token, write_private_file
 from xenarch.mcp.registry import McpRegistry
 from xenarch.models.deploy import DeploymentRunner, TunnelManager
 from xenarch.providers.vast import VastProvider
@@ -29,11 +29,12 @@ from xenarch.vault.store import Vault, open_vault
 log = logging.getLogger("xenarch")
 
 
-def load_or_create_token(path: Path, prefix: str) -> str:
+def load_or_create_token(path: Path, prefix: str, readers: tuple[str, ...] = ()) -> str:
     if path.exists():
+        apply_private_acl(path, readers)  # re-apply: the reader list may have changed since creation
         return path.read_text(encoding="utf-8").strip()
     tok = new_token(prefix)
-    write_private_file(path, tok)
+    write_private_file(path, tok, readers)
     return tok
 
 
@@ -44,8 +45,9 @@ def build_state(settings: Settings, db: Database | None = None, vault: Vault | N
     budget = BudgetService(db)
     profiles = ProfileStore(db)
     tunnels = TunnelManager(settings.vault_dir)
-    mgmt = load_or_create_token(settings.run_dir / "management.token", MGMT_TOKEN_PREFIX)
-    launcher = load_or_create_token(settings.run_dir / "launcher.token", "xnl_")
+    readers = tuple(r.strip() for r in settings.token_readers.split(",") if r.strip())
+    mgmt = load_or_create_token(settings.run_dir / "management.token", MGMT_TOKEN_PREFIX, readers)
+    launcher = load_or_create_token(settings.run_dir / "launcher.token", "xnl_", readers)
     return AppState(
         settings=settings, db=db, vault=vault, vast=vast, budget=budget, actions=ActionService(db, budget),
         profiles=profiles, tokens=TokenStore(db), agents=AgentService(db), mcp=McpRegistry(db),
