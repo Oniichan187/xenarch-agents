@@ -125,3 +125,22 @@ async def test_missing_key():
     p = VastProvider(lambda: None, base_url="https://vast.test", transport=httpx.MockTransport(lambda r: httpx.Response(200)))
     with pytest.raises(ProviderError):
         await p.account()
+
+
+async def test_account_rejects_unexpected_shape_without_leaking_values():
+    import httpx
+    import pytest
+
+    from xenarch.providers.base import ProviderError
+    from xenarch.providers.vast import VastProvider
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"api_key": "DUMMY-secret", "email": "someone@example.invalid", "success": False})
+
+    v = VastProvider(lambda: "DUMMY", transport=httpx.MockTransport(handler))
+    with pytest.raises(ProviderError) as ei:
+        await v.account()
+    msg = str(ei.value)
+    assert "email" in msg and "success" in msg
+    assert "someone@example.invalid" not in msg and "DUMMY-secret" not in msg and "api_key" not in msg
+    await v.aclose()

@@ -240,7 +240,14 @@ class VastProvider:
 
     async def account(self) -> AccountInfo:
         u = await self._request("GET", "/users/current")
+        if not isinstance(u, dict):
+            raise ProviderError("unexpected /users/current response (not an object)", status=502)
         u.pop("api_key", None)
+        if not any(k in u for k in ("balance", "credit", "username")):
+            # Field names only (never values): enough to diagnose a changed or error-shaped response.
+            server_msg = next((str(u[k])[:200] for k in ("error", "msg", "detail") if k in u), "")
+            raise ProviderError(f"unexpected /users/current response; fields: {sorted(u)[:30]}"
+                                + (f"; server says: {server_msg}" if server_msg else ""), status=502)
         return AccountInfo(
             provider="vast",
             balance_usd=_f(u.get("balance")),

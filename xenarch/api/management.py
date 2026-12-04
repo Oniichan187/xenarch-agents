@@ -382,8 +382,11 @@ def create_management_app(state: AppState) -> FastAPI:
 
     @api.post("/vast/offers")
     async def vast_offers(f: dict[str, Any]) -> dict[str, Any]:
+        unknown = sorted(set(f) - set(OfferFilter.__dataclass_fields__))
+        if unknown:  # never drop a filter silently: the user would see unfiltered (wrong) offers
+            raise HTTPException(400, f"unknown filter field(s) {unknown}; valid: {sorted(OfferFilter.__dataclass_fields__)}")
         try:
-            flt = OfferFilter(**{k: v for k, v in f.items() if k in OfferFilter.__dataclass_fields__})
+            flt = OfferFilter(**f)
             offers = await state.vast.search_offers(flt)
         except (TypeError, ValueError) as e:
             raise _err(e) from e
