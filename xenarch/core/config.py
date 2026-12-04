@@ -16,6 +16,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 def _default_home() -> Path:
+    # Same rule as Get-XenarchHome in scripts/common.ps1: an installed service owns %ProgramData%\Xenarch,
+    # so CLI commands (migrate-legacy, ui-url, launcher) must talk to it even without XENARCH_HOME.
+    pd = os.environ.get("ProgramData")
+    if pd and (Path(pd) / "Xenarch" / "installed.json").exists():
+        return Path(pd) / "Xenarch"
     base = os.environ.get("LOCALAPPDATA") or str(Path.home() / ".local" / "share")
     return Path(base) / "Xenarch"
 
