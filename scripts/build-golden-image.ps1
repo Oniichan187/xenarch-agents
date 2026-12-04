@@ -26,6 +26,7 @@ param(
     [string]$ImageName = 'ubuntu-24.04-xenarch.vhdx',
     [int]$DiskGB = 40,
     [int]$TimeoutMinutes = 120,
+    [int]$MemoryMB = 2048,
     [string]$PublicKeyPath
 )
 . "$PSScriptRoot\common.ps1"
@@ -45,7 +46,7 @@ if (-not (Test-IsAdmin)) {
             Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
     }
     $a = @('-PublicKeyPath', "$key.pub", '-GuestIp', $GuestIp, '-HostIp', $HostIp, '-ImageName', $ImageName,
-           '-DiskGB', "$DiskGB", '-TimeoutMinutes', "$TimeoutMinutes")
+           '-DiskGB', "$DiskGB", '-TimeoutMinutes', "$TimeoutMinutes", '-MemoryMB', "$MemoryMB")
     if ($IsoPath) { $a += @('-IsoPath', $IsoPath) }
     exit (Invoke-ElevatedScript $PSCommandPath $a)
 }
@@ -209,9 +210,12 @@ finally { Dismount-VHD -Path $seed }
 # ---- Install -------------------------------------------------------------------------------------------
 Write-Step "Installing Ubuntu into $vmName"
 New-VHD -Path $disk -SizeBytes ([int64]$DiskGB * 1GB) -Dynamic | Out-Null
-New-VM -Name $vmName -Generation 2 -MemoryStartupBytes 4GB -VHDPath $disk -Path $buildDir -SwitchName 'Default Switch' | Out-Null
+$startBytes = [int64]$MemoryMB * 1MB
+New-VM -Name $vmName -Generation 2 -MemoryStartupBytes $startBytes -VHDPath $disk -Path $buildDir -SwitchName 'Default Switch' | Out-Null
 Set-VMProcessor -VMName $vmName -Count 4
-Set-VMMemory -VMName $vmName -DynamicMemoryEnabled $false
+# Dynamic memory: starts with what the host can spare, grows while provisioning (npm, pip) needs more.
+Set-VMMemory -VMName $vmName -DynamicMemoryEnabled $true -MinimumBytes 1GB -StartupBytes $startBytes `
+    -MaximumBytes ([Math]::Max($startBytes, 4GB))
 Set-VM -Name $vmName -AutomaticCheckpointsEnabled $false -CheckpointType Disabled
 Set-VMFirmware -VMName $vmName -EnableSecureBoot On -SecureBootTemplate MicrosoftUEFICertificateAuthority
 Add-VMHardDiskDrive -VMName $vmName -Path $seed
