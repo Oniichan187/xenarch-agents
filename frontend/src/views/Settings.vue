@@ -76,7 +76,7 @@ onMounted(load)
     <h2>Credential vault</h2>
     <p class="muted">Values are write-only: they are encrypted with DPAPI in the service context and never shown again.</p>
     <table v-if="secrets?.secrets.length"><thead><tr><th>Reference</th><th>Kind</th><th></th></tr></thead>
-      <tbody><tr v-for="s in secrets.secrets" :key="s.ref"><td class="mono">{{ s.ref }}</td><td>{{ s.kind }}</td>
+      <tbody><tr v-for="s in secrets.secrets" :key="s.ref"><td class="mono">{{ s.ref }}</td><td>{{ s.kind }} <span v-if="s.readable === false" class="badge bad" title="Cannot be decrypted (service account password was reset). Delete and store it again.">unreadable</span></td>
         <td><button class="danger" @click="delSecret(s.ref)">Delete</button></td></tr></tbody></table>
     <div class="form" style="margin-top: 10px">
       <label class="f">Kind<select v-model="sec.kind">

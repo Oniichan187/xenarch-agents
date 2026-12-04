@@ -12,6 +12,7 @@ if (-not (Test-IsAdmin)) {
     exit (Invoke-ElevatedScript $PSCommandPath $a)
 }
 Write-Warn "Rented GPU instances are NOT stopped by uninstalling. Check the provider console."
+Write-Warn "Deleting the $ServiceAccount account makes all vault secrets permanently unreadable (DPAPI), even if the data folder is kept. Make sure you can re-enter your keys."
 if ((Read-Host "Remove the Xenarch service and program files? [y/N]") -notmatch '^(y|j)') { exit 1 }
 Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.CommandLine -like '*xenarch.cli*' } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }

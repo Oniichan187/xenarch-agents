@@ -16,7 +16,7 @@ log = logging.getLogger("xenarch.watchdog")
 
 async def poll_once(state: AppState, now: float | None = None) -> None:
     now = now or time.time()
-    if state.vault.get(VAST_KEY_REF) is None:
+    if not state.vault.has(VAST_KEY_REF):
         return
     try:
         acc = await state.vast.account()

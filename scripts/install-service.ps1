@@ -40,15 +40,27 @@ function Set-Acl2([string]$Path, [string[]]$IcaclsArgs) {
 
 Write-Step "Service account"
 $acct = Get-LocalUser -Name $ServiceAccount -ErrorAction SilentlyContinue
-Add-Type -AssemblyName System.Web
-$pw = [System.Web.Security.Membership]::GeneratePassword(40, 8)
-$secure = ConvertTo-SecureString $pw -AsPlainText -Force
-if (-not $acct) {
-    New-LocalUser -Name $ServiceAccount -Password $secure -PasswordNeverExpires -UserMayNotChangePassword `
-        -AccountNeverExpires -Description 'Xenarch service (vault, proxy, mgmt)' | Out-Null
-}
-else {
-    Set-LocalUser -Name $ServiceAccount -Password $secure
+$existingTask = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+# NEVER reset the password of an existing account while its task exists: DPAPI derives the vault's master
+# key from the account password, and an administrative *reset* makes every stored secret unreadable.
+# The task keeps the existing password; it only has to be registered once.
+$pw = $null
+if (-not $acct -or -not $existingTask) {
+    Add-Type -AssemblyName System.Web
+    $pw = [System.Web.Security.Membership]::GeneratePassword(40, 8)
+    $secure = ConvertTo-SecureString $pw -AsPlainText -Force
+    if (-not $acct) {
+        New-LocalUser -Name $ServiceAccount -Password $secure -PasswordNeverExpires -UserMayNotChangePassword `
+            -AccountNeverExpires -Description 'Xenarch service (vault, proxy, mgmt)' | Out-Null
+    }
+    else {
+        # Account without task (e.g. an earlier install was interrupted): a new password is unavoidable.
+        $vaultDir = Join-Path $ServiceHome 'vault'
+        if ((Test-Path $vaultDir) -and (Get-ChildItem -LiteralPath $vaultDir -Filter '*.dpapi' -ErrorAction SilentlyContinue)) {
+            Write-Warn "Resetting the $ServiceAccount password: secrets already in the vault become unreadable and must be stored again."
+        }
+        Set-LocalUser -Name $ServiceAccount -Password $secure
+    }
 }
 # Not a member of Administrators.
 # Group names are localized (e.g. "Administratoren"), so always address groups by well-known SID.
@@ -121,13 +133,18 @@ foreach ($d in @('data', 'vault', 'projects', 'logs', 'vms', 'images')) {
 
 Write-Step "Scheduled task '$TaskName'"
 $entry = Join-Path $ServiceRoot 'scripts\service-entry.cmd'
-$action = New-ScheduledTaskAction -Execute "`"$entry`"" -WorkingDirectory $ServiceRoot
-$trigger = New-ScheduledTaskTrigger -AtStartup
-$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 999 `
-    -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable
-Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings `
-    -User "$env:COMPUTERNAME\$ServiceAccount" -Password $pw -RunLevel Limited -Force | Out-Null
-$pw = $null
+if ($pw) {
+    $action = New-ScheduledTaskAction -Execute "`"$entry`"" -WorkingDirectory $ServiceRoot
+    $trigger = New-ScheduledTaskTrigger -AtStartup
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 999 `
+        -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable
+    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings `
+        -User "$env:COMPUTERNAME\$ServiceAccount" -Password $pw -RunLevel Limited -Force | Out-Null
+    $pw = $null
+}
+else {
+    Write-Host "Existing task kept (account password unchanged, vault stays readable)."
+}
 Start-ScheduledTask -TaskName $TaskName
 
 # Wait until the management API listens (the service creates the tokens and their ACL before that).

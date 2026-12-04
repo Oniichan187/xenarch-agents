@@ -26,7 +26,7 @@ from xenarch.core.db import Database
 from xenarch.core.security import LocalOnlyMiddleware, bearer_from
 from xenarch.proxy.profiles import ProfileStore, ServerProfile
 from xenarch.proxy.tokens import AgentToken, TokenStore
-from xenarch.vault.store import Vault
+from xenarch.vault.store import Vault, VaultError
 
 log = logging.getLogger("xenarch.proxy")
 
@@ -106,7 +106,10 @@ def create_proxy_app(
     def upstream_headers(profile: ServerProfile) -> dict[str, str]:
         headers = {"content-type": "application/json", "accept": "application/json, text/event-stream"}
         if profile.secret_ref:
-            key = vault.get(profile.secret_ref)
+            try:
+                key = vault.get(profile.secret_ref)
+            except VaultError as e:
+                raise HTTPException(status_code=502, detail=str(e)) from e
             if key is None:
                 raise HTTPException(status_code=502, detail="upstream secret missing for profile")
             headers["authorization"] = f"Bearer {key}"

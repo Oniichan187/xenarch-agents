@@ -195,7 +195,10 @@ class VastProvider:
 
     async def _request(self, method: str, sub: str, *, json_body: Any = None,
                        query: dict[str, Any] | None = None) -> Any:
-        key = self._key_getter()
+        try:
+            key = self._key_getter()
+        except RuntimeError as e:  # VaultUnreadable: stored key exists but cannot be decrypted
+            raise ProviderError(f"Vast.ai management key unavailable: {e}", status=409) from e
         if not key:
             raise ProviderError("Vast.ai management key is not configured", status=401)
         headers = {"Authorization": f"Bearer {key}", "Accept": "application/json"}

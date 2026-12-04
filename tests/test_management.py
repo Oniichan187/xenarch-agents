@@ -192,3 +192,26 @@ def test_legacy_bat_parse():
             'set "OPENAI_API_KEY=sk-abc"\r\nset "OPENAI_MODEL=qwen3.8-27b"\r\n')
     assert parse_bat(text) == {"OPENAI_BASE_URL": "https://a.trycloudflare.com/v1", "OPENAI_API_KEY": "sk-abc",
                                "OPENAI_MODEL": "qwen3.8-27b"}
+
+
+def test_unreadable_secret_is_reported_not_500(env):
+    """After a service-account password reset DPAPI cannot decrypt old secrets: explain, never crash."""
+    from xenarch.vault.store import VaultUnreadable
+
+    c, state, _fake = env
+    setup_pin_and_key(c)
+    backend = state.vault.backend
+    orig_get = backend.get
+
+    def broken_get(name):
+        if name in backend.names():
+            raise VaultUnreadable(name)
+        return orig_get(name)
+
+    backend.get = broken_get
+    st = c.get("/api/status")
+    assert st.status_code == 200 and st.json()["vast_configured"] is True
+    acc = c.get("/api/vast/account")
+    assert acc.status_code == 409 and "cannot be decrypted" in acc.json()["detail"]
+    refs = c.get("/api/secrets").json()["secrets"]
+    assert refs and all(r["readable"] is False for r in refs)

@@ -21,7 +21,7 @@ from typing import Any, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -202,6 +202,11 @@ def create_management_app(state: AppState) -> FastAPI:
                        allowed_origins=loopback_origins(s.management_port))
     app.state.x = state
 
+    @app.exception_handler(VaultError)
+    async def vault_error(_request: Request, exc: VaultError) -> JSONResponse:
+        # e.g. VaultUnreadable after a service account password reset: explain instead of a bare 500.
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
+
     async def require_admin(request: Request) -> None:
         if not hmac.compare_digest(hash_token(bearer_from(request)), state.management_token_hash):
             raise HTTPException(status_code=401, detail="invalid management token")
@@ -246,7 +251,7 @@ def create_management_app(state: AppState) -> FastAPI:
             "version": __version__,
             "isolation": state.vault.status.as_dict(),
             "pin_set": bool(pin),
-            "vast_configured": state.vault.get(VAST_KEY_REF) is not None,
+            "vast_configured": state.vault.has(VAST_KEY_REF),
             "account": state.last_account,
             "poll_error": state.last_poll_error,
             "instances": instances,
