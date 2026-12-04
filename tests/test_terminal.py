@@ -62,3 +62,20 @@ def test_read_statuses_skips_non_status_files(monkeypatch, tmp_path):
     (tmp_path / "status" / "mcp-a1.json").write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")
     monkeypatch.setattr(launcher, "user_run_dir", lambda: tmp_path)
     assert launcher.read_statuses() == [{"agent_id": "a1", "state": "running"}]
+
+
+def test_read_statuses_marks_dead_sessions_stopped(monkeypatch, tmp_path):
+    import json
+    import os
+
+    from xenarch.agents import launcher
+
+    (tmp_path / "status").mkdir()
+    alive = {"agent_id": "a1", "state": "running", "pid": os.getpid()}
+    dead = {"agent_id": "a2", "state": "running", "pid": 4_000_000_000 // 1000 * 1000 + 7}
+    (tmp_path / "status" / "a1.json").write_text(json.dumps(alive), encoding="utf-8")
+    (tmp_path / "status" / "a2.json").write_text(json.dumps(dead), encoding="utf-8")
+    monkeypatch.setattr(launcher, "user_run_dir", lambda: tmp_path)
+    states = {s["agent_id"]: s["state"] for s in launcher.read_statuses()}
+    assert states == {"a1": "running", "a2": "stopped"}
+    assert json.loads((tmp_path / "status" / "a2.json").read_text(encoding="utf-8"))["state"] == "stopped"

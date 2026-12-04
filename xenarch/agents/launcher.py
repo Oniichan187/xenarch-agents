@@ -91,6 +91,40 @@ def launch_tickets(tickets: list[dict[str, Any]], *, dry_run: bool = False) -> l
     return args
 
 
+def pid_alive(pid: int) -> bool:
+    """True if a process with this PID exists. Never signals it (os.kill would terminate on Windows)."""
+    if os.name == "nt":
+        import ctypes
+
+        k32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        h = k32.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            ok = k32.GetExitCodeProcess(h, ctypes.byref(code))
+            return bool(ok) and code.value == 259  # STILL_ACTIVE
+        finally:
+            k32.CloseHandle(h)
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _mark_stopped(path: Path, st: dict[str, Any]) -> dict[str, Any]:
+    """A killed session cannot write its own final status; record it on its behalf."""
+    st = {**st, "state": "stopped", "ended_at": st.get("ended_at") or int(time.time())}
+    try:
+        path.write_text(json.dumps(st), encoding="utf-8")
+    except OSError:
+        pass
+    return st
+
+
 def read_statuses() -> list[dict[str, Any]]:
     out = []
     for f in (user_run_dir() / "status").glob("*.json"):
@@ -98,8 +132,11 @@ def read_statuses() -> list[dict[str, Any]]:
             st = json.loads(f.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             continue
-        if isinstance(st, dict) and st.get("agent_id"):  # skip anything that is not a session status
-            out.append(st)
+        if not (isinstance(st, dict) and st.get("agent_id")):  # skip anything that is not a session status
+            continue
+        if st.get("state") == "running" and st.get("pid") and not pid_alive(st["pid"]):
+            st = _mark_stopped(f, st)
+        out.append(st)
     return out
 
 
@@ -113,7 +150,10 @@ def stop_agent(agent_id: str) -> bool:
     if not pid or st.get("state") != "running":
         return False
     r = subprocess.run(["taskkill", "/PID", str(int(pid)), "/T", "/F"], capture_output=True)
-    return r.returncode == 0
+    if r.returncode == 0 or not pid_alive(pid):
+        _mark_stopped(f, st)
+        return True
+    return False
 
 
 async def run_launcher(mgmt_url: str, token: str, interval: float = 1.5) -> None:

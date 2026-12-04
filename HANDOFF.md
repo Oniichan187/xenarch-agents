@@ -29,7 +29,7 @@ from both batch files and rotate the key on the server.
 
 ## Verified (actually executed)
 
-* `pytest`: 70 tests pass on Windows 10 (incl. real DPAPI round-trip, proxy streaming, budget concurrency,
+* `pytest`: 72 tests pass on Windows 10 (incl. real DPAPI round-trip, proxy streaming, budget concurrency,
   Vast request shapes, management API PIN/two-phase flow, secret-leak checks, MCP stdio, analysis fixtures).
 * `ruff`, `mypy` (43 files), ESLint, Vitest (2), `vue-tsc` + Vite build: clean.
 * gitleaks: full history clean (dummy test values allow-listed); OSV-Scanner: no known vulnerabilities after npm overrides.
@@ -43,11 +43,16 @@ from both batch files and rotate the key on the server.
   request without token → 401, vault directory unreadable for the interactive user, `doctor.ps1` clean.
   Fixed on the way: 48-char account description limit, localized group names (SIDs), service-owned Python,
   missing "Log on as a batch job" right (task never started, 0x41303), token ACL granted by the service.
+* `start.ps1` against the installed service: launcher online; two agents launched from the API opened **two
+  side-by-side Windows Terminal panes** running Qwen Code 0.29.4 (confirmed by the user's screenshot);
+  `qwen -p` with a scoped token → proxy (as `xenarch-svc`) → loopback mock upstream returned the expected
+  streamed reply and the proxy recorded TTFT/tokens. Deleting the agents killed the sessions and revoked their
+  tokens. Fixed on the way: MCP config files reported as sessions; killed sessions stuck at "running".
 
 ## Not yet validated (in this order)
 
 1. Service restart after a reboot (AtStartup trigger) and `update.ps1` / `uninstall.ps1` on a real install.
-2. `start.ps1` → launcher → **real Windows Terminal split panes** with `agent-session.ps1` (1–5 agents).
+2. Five agents at once (pane layout beyond two), `--resume` of a stopped session, guest runtime panes.
 3. `migrate-legacy` against the real `Qwen-Agent.bat`, then an agent session against the real endpoint.
 4. Live Vast.ai: account, offer search, import of instance 63925929 (read-only calls first).
 5. Rent/stop/destroy with a tiny budget; automated deployment end-to-end.
