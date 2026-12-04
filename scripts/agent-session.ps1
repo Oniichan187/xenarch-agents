@@ -46,7 +46,10 @@ try {
     else {
         $qwen = (Get-Command qwen -ErrorAction Stop).Source
         $servers = @($t.mcp_config.mcpServers.PSObject.Properties.Name)
-        $mcpFile = Join-Path (Split-Path $status -Parent) "mcp-$($t.agent_id).json"
+        # Not next to the status files: the launcher reports every JSON file in that folder as a session.
+        $mcpDir = Join-Path (Split-Path (Split-Path $status -Parent) -Parent) 'mcp'
+        New-Item -ItemType Directory -Force -Path $mcpDir | Out-Null
+        $mcpFile = Join-Path $mcpDir "mcp-$($t.agent_id).json"
         ($t.mcp_config | ConvertTo-Json -Depth 8) | Set-Content -LiteralPath $mcpFile -Encoding UTF8
         $qwenArgs += @('--mcp-config', $mcpFile)
         # Restrict MCP servers to the agent's allow-list (also hides servers from the user's global qwen settings).

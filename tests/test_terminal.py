@@ -50,3 +50,15 @@ def test_launch_dry_run_writes_private_ticket(tmp_path, monkeypatch):
     assert "xna_secret" not in joined  # token never on a command line
     tickets = list((tmp_path / "Xenarch" / "user-run" / "tickets").glob("*.json"))
     assert len(tickets) == 1 and "xna_secret" in tickets[0].read_text()
+
+
+def test_read_statuses_skips_non_status_files(monkeypatch, tmp_path):
+    import json
+
+    from xenarch.agents import launcher
+
+    (tmp_path / "status").mkdir()
+    (tmp_path / "status" / "a1.json").write_text(json.dumps({"agent_id": "a1", "state": "running"}), encoding="utf-8")
+    (tmp_path / "status" / "mcp-a1.json").write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")
+    monkeypatch.setattr(launcher, "user_run_dir", lambda: tmp_path)
+    assert launcher.read_statuses() == [{"agent_id": "a1", "state": "running"}]

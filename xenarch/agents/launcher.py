@@ -95,9 +95,11 @@ def read_statuses() -> list[dict[str, Any]]:
     out = []
     for f in (user_run_dir() / "status").glob("*.json"):
         try:
-            out.append(json.loads(f.read_text(encoding="utf-8-sig")))
+            st = json.loads(f.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             continue
+        if isinstance(st, dict) and st.get("agent_id"):  # skip anything that is not a session status
+            out.append(st)
     return out
 
 
