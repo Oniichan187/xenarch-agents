@@ -1,0 +1,61 @@
+:root {
+  --bg: #0d1016;
+  --panel: #151a23;
+  --panel2: #1b2230;
+  --border: #263042;
+  --text: #dbe2ee;
+  --muted: #8592a8;
+  --accent: #5aa9ff;
+  --accent2: #8b7bff;
+  --ok: #3ccf8e;
+  --warn: #f2b84b;
+  --bad: #ff6b6b;
+  color-scheme: dark;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+a { color: var(--accent); text-decoration: none; }
+h1 { font-size: 20px; margin: 0 0 16px; font-weight: 600; }
+h2 { font-size: 15px; margin: 0 0 10px; font-weight: 600; color: var(--text); }
+.layout { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
+.sidebar { background: var(--panel); border-right: 1px solid var(--border); padding: 16px 10px; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+.brand { font-weight: 700; font-size: 18px; letter-spacing: 0.5px; padding: 4px 10px 2px; background: linear-gradient(90deg, var(--accent), var(--accent2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.tagline { color: var(--muted); font-size: 11px; padding: 0 10px 14px; }
+.nav a { display: block; padding: 7px 10px; border-radius: 6px; color: var(--muted); margin-bottom: 2px; }
+.nav a.router-link-exact-active, .nav a:hover { background: var(--panel2); color: var(--text); }
+main { padding: 22px 28px; max-width: 1500px; }
+.grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+.kpi { font-size: 22px; font-weight: 600; }
+.label { color: var(--muted); font-size: 12px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { color: var(--muted); font-weight: 500; position: sticky; top: 0; background: var(--panel); }
+tr:hover td { background: var(--panel2); }
+input, select, textarea { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font: inherit; }
+textarea { width: 100%; min-height: 80px; }
+input[type='checkbox'] { width: auto; }
+label.f { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.form { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); align-items: end; }
+button { background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px; cursor: pointer; font: inherit; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: #06101f; border-color: var(--accent); font-weight: 600; }
+button.danger { border-color: var(--bad); color: var(--bad); }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11px; border: 1px solid var(--border); color: var(--muted); }
+.badge.ok { color: var(--ok); border-color: var(--ok); }
+.badge.warn { color: var(--warn); border-color: var(--warn); }
+.badge.bad { color: var(--bad); border-color: var(--bad); }
+.alert { border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; border: 1px solid; }
+.alert.warn { border-color: var(--warn); background: #2a2210; }
+.alert.bad { border-color: var(--bad); background: #2a1414; }
+.alert.info { border-color: var(--accent); background: #101d2e; }
+.muted { color: var(--muted); }
+.mono { font-family: Consolas, 'Cascadia Mono', monospace; font-size: 12px; }
+pre { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow: auto; max-height: 480px; font-size: 12px; }
+.modal-bg { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6); display: flex; align-items: center; justify-content: center; z-index: 10; }
+.modal { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; width: min(560px, 92vw); }
+.scroll { max-height: 520px; overflow: auto; }
