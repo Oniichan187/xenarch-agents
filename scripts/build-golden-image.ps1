@@ -186,14 +186,31 @@ autoinstall:
       - [bash, /opt/xenarch/firstboot.sh]
 "@
 
+$seed = Join-Path $buildDir 'seed.vhdx'
+$disk = Join-Path $buildDir 'golden.vhdx'
+# Resume: an earlier run already installed Ubuntu (VM off, disk well past the empty size) -> skip the install.
+$resume = $false
+$existing = Get-VM -Name $vmName -ErrorAction SilentlyContinue
+if ($existing -and $existing.State -eq 'Off' -and (Test-Path $disk) -and (Get-VHD -Path $disk).FileSize -gt 3GB) {
+    Write-Step "Ubuntu is already installed in $vmName from an earlier run; continuing with provisioning"
+    $resume = $true
+}
+function Wait-VMOff([int]$minutes, [scriptblock]$whileRunning) {
+    $deadline = (Get-Date).AddMinutes($minutes)
+    while ((Get-Date) -lt $deadline) {
+        if ((Get-VM -Name $vmName).State -eq 'Off') { return $true }
+        if ($whileRunning) { & $whileRunning }
+        Start-Sleep 20
+    }
+    return $false
+}
+if (-not $resume) {
 # Remove leftovers of an earlier, failed run.
 if (Get-VM -Name $vmName -ErrorAction SilentlyContinue) {
     Stop-VM -Name $vmName -TurnOff -Force -ErrorAction SilentlyContinue
     Remove-VM -Name $vmName -Force
 }
 Get-ChildItem -LiteralPath $buildDir -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
-$seed = Join-Path $buildDir 'seed.vhdx'
-$disk = Join-Path $buildDir 'golden.vhdx'
 New-VHD -Path $seed -SizeBytes 128MB -Dynamic | Out-Null
 $mounted = Mount-VHD -Path $seed -PassThru
 try {
@@ -223,27 +240,26 @@ $dvd = Add-VMDvdDrive -VMName $vmName -Path $IsoPath -Passthru
 Set-VMFirmware -VMName $vmName -FirstBootDevice $dvd
 Start-VM -Name $vmName
 
-function Wait-VMOff([int]$minutes, [scriptblock]$whileRunning) {
-    $deadline = (Get-Date).AddMinutes($minutes)
-    while ((Get-Date) -lt $deadline) {
-        if ((Get-VM -Name $vmName).State -eq 'Off') { return $true }
-        if ($whileRunning) { & $whileRunning }
-        Start-Sleep 20
-    }
-    return $false
-}
 Start-Process vmconnect.exe -ArgumentList 'localhost', $vmName
 Write-Host ""
 Write-Host "A console window for '$vmName' opened. When Ubuntu asks" -ForegroundColor Yellow
 Write-Host "    Continue with autoinstall? (yes|no)" -ForegroundColor Yellow
 Write-Host "type  yes  and press Enter. Everything else runs unattended; the VM powers off when the install is done." -ForegroundColor Yellow
 if (-not (Wait-VMOff $TimeoutMinutes $null)) { throw "Installation did not finish within $TimeoutMinutes minutes. Check the console window." }
+if ((Get-VHD -Path $disk).FileSize -lt 3GB) {
+    throw "The VM powered off but Ubuntu was not installed (disk almost empty). Was 'yes' typed at the autoinstall prompt? Re-run the script."
+}
+}
 
 # ---- First boot: provisioning --------------------------------------------------------------------------
 Write-Step "First boot: provisioning tools (Qwen Code, jadx, apktool, radare2, yara, capa, floss)"
-Get-VMDvdDrive -VMName $vmName | Remove-VMDvdDrive
+# The installer may already have ejected the ISO; then the drive object is stale. Boot order decides anyway.
+foreach ($d in @(Get-VMDvdDrive -VMName $vmName)) {
+    try { Remove-VMDvdDrive -VMName $vmName -ControllerNumber $d.ControllerNumber -ControllerLocation $d.ControllerLocation -ErrorAction Stop }
+    catch { Write-Host "DVD drive already detached ($($_.Exception.Message.Split([Environment]::NewLine)[0]))" }
+}
 Get-VMHardDiskDrive -VMName $vmName | Where-Object { $_.Path -eq $seed } | Remove-VMHardDiskDrive
-Set-VMFirmware -VMName $vmName -FirstBootDevice (Get-VMHardDiskDrive -VMName $vmName | Select-Object -First 1)
+Set-VMFirmware -VMName $vmName -FirstBootDevice (Get-VMHardDiskDrive -VMName $vmName | Where-Object { $_.Path -eq $disk } | Select-Object -First 1)
 Start-VM -Name $vmName
 $script:hostKey = $null
 $scan = {
