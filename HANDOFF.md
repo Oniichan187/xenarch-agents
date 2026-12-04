@@ -11,8 +11,8 @@ tunnel, model alias `qwen3.8-27b` (verified working by the prototype's own `diag
 answered with model `qwen3.8-27b`). Remote `Oniichan187/xenarch-agents` held only README + LICENSE.
 
 The folder was turned into the Git working copy of the remote; all legacy files are git-ignored and were
-left untouched. **Action for the user:** run `xenarch migrate-legacy Qwen-Agent.bat`, remove the key line
-from both batch files and rotate the key on the server.
+left untouched. The key has since been migrated and removed from both batch files (see Verified);
+**rotating it on the server is still open.**
 
 ## Decisions
 
@@ -48,12 +48,17 @@ from both batch files and rotate the key on the server.
   `qwen -p` with a scoped token → proxy (as `xenarch-svc`) → loopback mock upstream returned the expected
   streamed reply and the proxy recorded TTFT/tokens. Deleting the agents killed the sessions and revoked their
   tokens. Fixed on the way: MCP config files reported as sessions; killed sessions stuck at "running".
+* `migrate-legacy` on the real `Qwen-Agent.bat`: PIN set during migration, key stored in the vault
+  (`inference.legacy-vast`, held by `xenarch-svc`), profile `legacy-vast` created. The key lines were then
+  replaced by a comment in both batch files; a byte scan of all user-readable Xenarch/repo files found the key
+  nowhere else. **The key still has to be rotated on the server** (it was stored in plaintext before).
 
 ## Not yet validated (in this order)
 
 1. Service restart after a reboot (AtStartup trigger) and `update.ps1` / `uninstall.ps1` on a real install.
 2. Five agents at once (pane layout beyond two), `--resume` of a stopped session, guest runtime panes.
-3. `migrate-legacy` against the real `Qwen-Agent.bat`, then an agent session against the real endpoint.
+3. Agent session against the real endpoint (needs a running llama-server; the quick-tunnel URL from the prototype
+   no longer resolves) and key rotation on the server.
 4. Live Vast.ai: account, offer search, import of instance 63925929 (read-only calls first).
 5. Rent/stop/destroy with a tiny budget; automated deployment end-to-end.
 6. `setup-hyperv-network.ps1`, golden image via `provision.sh`, VM creation, isolation checklist in docs/ISOLATION.md.

@@ -60,7 +60,8 @@ foreach ($sw in @('Xenarch-Agent', 'Xenarch-Lab')) {
 $legacy = Join-Path $RepoRoot 'Qwen-Agent.bat'
 if (Test-Path $legacy) {
     $hasKey = Select-String -LiteralPath $legacy -Pattern 'OPENAI_API_KEY=.{8,}' -Quiet
-    Check 'Legacy Qwen-Agent.bat without key' (-not $hasKey) 'plaintext key present: run "xenarch migrate-legacy Qwen-Agent.bat", then remove it and rotate the key' -Warn
+    $detail = if ($hasKey) { 'plaintext key present: run ".venv\Scripts\python.exe -m xenarch.cli migrate-legacy Qwen-Agent.bat", then remove it and rotate the key' } else { 'no plaintext key' }
+    Check 'Legacy Qwen-Agent.bat without key' (-not $hasKey) $detail -Warn
 }
 if ($fail -gt 0) { Write-Host "`n$fail check(s) failed." -ForegroundColor Red; exit 1 }
 Write-Host "`nNo blocking problems found." -ForegroundColor Green
