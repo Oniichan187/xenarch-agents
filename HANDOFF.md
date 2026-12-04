@@ -29,7 +29,7 @@ from both batch files and rotate the key on the server.
 
 ## Verified (actually executed)
 
-* `pytest`: 69 tests pass on Windows 10 (incl. real DPAPI round-trip, proxy streaming, budget concurrency,
+* `pytest`: 70 tests pass on Windows 10 (incl. real DPAPI round-trip, proxy streaming, budget concurrency,
   Vast request shapes, management API PIN/two-phase flow, secret-leak checks, MCP stdio, analysis fixtures).
 * `ruff`, `mypy` (43 files), ESLint, Vitest (2), `vue-tsc` + Vite build: clean.
 * gitleaks: full history clean (dummy test values allow-listed); OSV-Scanner: no known vulnerabilities after npm overrides.
@@ -38,10 +38,15 @@ from both batch files and rotate the key on the server.
   proxy non-stream + SSE; **real Qwen Code CLI 0.29.4 → Xenarch proxy → mock upstream returned the expected
   text**; no plaintext key found in home dir or logs; UI dashboard/sandbox pages render; readiness checks on
   the real host; MCP handshake; PE analysis of a Windows system DLL; wrong Host header → 421.
+* `setup.ps1 -InstallService -EnableHyperV` on the dev host (German Windows 10): task runs as `xenarch-svc`,
+  8765/8766 listen on 127.0.0.1 only, `/api/status` reports `isolated: true` with process user `xenarch-svc`,
+  request without token → 401, vault directory unreadable for the interactive user, `doctor.ps1` clean.
+  Fixed on the way: 48-char account description limit, localized group names (SIDs), service-owned Python,
+  missing "Log on as a batch job" right (task never started, 0x41303), token ACL granted by the service.
 
 ## Not yet validated (in this order)
 
-1. `setup.ps1 -InstallService` (UAC) → task runs as `xenarch-svc`; `doctor.ps1` shows vault unreadable for the user.
+1. Service restart after a reboot (AtStartup trigger) and `update.ps1` / `uninstall.ps1` on a real install.
 2. `start.ps1` → launcher → **real Windows Terminal split panes** with `agent-session.ps1` (1–5 agents).
 3. `migrate-legacy` against the real `Qwen-Agent.bat`, then an agent session against the real endpoint.
 4. Live Vast.ai: account, offer search, import of instance 63925929 (read-only calls first).
