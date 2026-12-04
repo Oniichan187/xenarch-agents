@@ -28,8 +28,12 @@ Get-NetFirewallRule -Group 'Xenarch' -ErrorAction SilentlyContinue | Remove-NetF
 New-NetFirewallRule -DisplayName 'Xenarch guest proxy (agent VMs)' -Group 'Xenarch' -Direction Inbound -Action Allow `
     -Protocol TCP -LocalPort $GuestProxyPort -LocalAddress $HostIp -RemoteAddress $subnet -InterfaceAlias $alias | Out-Null
 # Block rules win over allow rules in Windows Firewall, so the block excludes the proxy port explicitly.
+# Build the two ranges separately: in PowerShell ',' binds tighter than '+'.
+$lowRange = "1-$($GuestProxyPort - 1)"
+$highRange = "$($GuestProxyPort + 1)-65535"
+$blockedPorts = @($lowRange, $highRange)
 New-NetFirewallRule -DisplayName 'Xenarch block agent subnet TCP' -Group 'Xenarch' -Direction Inbound -Action Block `
-    -Protocol TCP -LocalPort @('1-' + ($GuestProxyPort - 1), ($GuestProxyPort + 1).ToString() + '-65535') -RemoteAddress $subnet -InterfaceAlias $alias | Out-Null
+    -Protocol TCP -LocalPort $blockedPorts -RemoteAddress $subnet -InterfaceAlias $alias | Out-Null
 New-NetFirewallRule -DisplayName 'Xenarch block agent subnet UDP' -Group 'Xenarch' -Direction Inbound -Action Block `
     -Protocol UDP -RemoteAddress $subnet -InterfaceAlias $alias | Out-Null
 Write-Step "Networks ready. Set for the service: XENARCH_GUEST_PROXY_HOST=$HostIp (and XENARCH_GUEST_SSH_TARGET / XENARCH_GUEST_KNOWN_HOSTS)."
