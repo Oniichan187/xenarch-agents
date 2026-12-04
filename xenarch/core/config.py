@@ -69,7 +69,12 @@ class Settings(BaseSettings):
 
     def ensure_dirs(self) -> None:
         for p in (self.data_dir, self.vault_dir, self.run_dir, self.projects_dir, self.log_dir):
-            p.mkdir(parents=True, exist_ok=True)
+            try:
+                p.mkdir(parents=True, exist_ok=True)
+            except PermissionError:
+                # The interactive user (launcher, ui-url) may only traverse the service home.
+                if not p.parent.exists():
+                    raise
 
 
 @lru_cache

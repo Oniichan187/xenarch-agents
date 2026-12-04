@@ -30,6 +30,13 @@ trap {
     exit 1
 }
 
+$SidSystem = '*S-1-5-18'; $SidAdmins = '*S-1-5-32-544'; $SidUsers = '*S-1-5-32-545'
+function Set-Acl2([string]$Path, [string[]]$IcaclsArgs) {
+    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'  # native stderr must not abort before we report
+    try { $out = & icacls $Path @IcaclsArgs 2>&1 } finally { $ErrorActionPreference = $prev }
+    if ($LASTEXITCODE -ne 0) { throw "icacls failed on ${Path}: $out" }
+}
+
 Write-Step "Service account"
 $acct = Get-LocalUser -Name $ServiceAccount -ErrorAction SilentlyContinue
 Add-Type -AssemblyName System.Web
@@ -37,14 +44,16 @@ $pw = [System.Web.Security.Membership]::GeneratePassword(40, 8)
 $secure = ConvertTo-SecureString $pw -AsPlainText -Force
 if (-not $acct) {
     New-LocalUser -Name $ServiceAccount -Password $secure -PasswordNeverExpires -UserMayNotChangePassword `
-        -AccountNeverExpires -Description 'Xenarch trusted service (vault, proxy, management)' | Out-Null
+        -AccountNeverExpires -Description 'Xenarch service (vault, proxy, mgmt)' | Out-Null
 }
 else {
     Set-LocalUser -Name $ServiceAccount -Password $secure
 }
 # Not a member of Administrators.
-if (Get-LocalGroupMember -Group 'Administrators' -Member $ServiceAccount -ErrorAction SilentlyContinue) {
-    Remove-LocalGroupMember -Group 'Administrators' -Member $ServiceAccount
+# Group names are localized (e.g. "Administratoren"), so always address groups by well-known SID.
+$adminGroup = (Get-LocalGroup -SID 'S-1-5-32-544').Name
+if (Get-LocalGroupMember -Group $adminGroup -Member $ServiceAccount -ErrorAction SilentlyContinue) {
+    Remove-LocalGroupMember -Group $adminGroup -Member $ServiceAccount
 }
 if ($EnableHyperV) {
     $hvGroup = (Get-LocalGroup -SID 'S-1-5-32-578').Name
@@ -55,27 +64,33 @@ if ($EnableHyperV) {
 
 Write-Step "Application files -> $ServiceRoot"
 New-Item -ItemType Directory -Force -Path $ServiceRoot | Out-Null
-& robocopy $RepoRoot $ServiceRoot /MIR /XD .git .venv node_modules __pycache__ .pytest_cache .mypy_cache .ruff_cache `
-    'frontend\node_modules' /XF '*.bat' 'LIESMICH.txt' 'diag.txt' '*.crt' /NFL /NDL /NJH /NJS | Out-Null
+# /XD also protects the service's own .venv and python dirs from /MIR purging on updates.
+& robocopy $RepoRoot $ServiceRoot /MIR /XD .git .venv python node_modules __pycache__ .pytest_cache .mypy_cache .ruff_cache `
+    /XF '*.bat' 'LIESMICH.txt' 'diag.txt' '*.crt' /NFL /NDL /NJH /NJS | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE)" }
 $uv = Get-UvPath
 if (-not $uv) { throw "uv not found on PATH for the elevated session" }
 $env:UV_PYTHON_INSTALL_DIR = Join-Path $ServiceRoot 'python'
 $env:UV_PROJECT_ENVIRONMENT = Join-Path $ServiceRoot '.venv'
+# The service account cannot read the installing user's profile: never base the venv on a user-profile
+# Python, and copy packages instead of hard-linking them from the user's uv cache (hard links keep the
+# cache file's ACL).
+$env:UV_PYTHON_PREFERENCE = 'only-managed'
+$env:UV_LINK_MODE = 'copy'
 Push-Location $ServiceRoot
 try { & $uv sync --frozen --no-dev --python 3.12 --extra analysis; if ($LASTEXITCODE -ne 0) { throw "uv sync failed" } }
 finally { Pop-Location }
-& icacls $ServiceRoot /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' "Users:(OI)(CI)RX" | Out-Null
+Set-Acl2 $ServiceRoot @('/inheritance:r', '/grant:r', "${SidSystem}:(OI)(CI)F", "${SidAdmins}:(OI)(CI)F", "${SidUsers}:(OI)(CI)RX")
 
 Write-Step "Data directory -> $ServiceHome"
 foreach ($d in @('', 'data', 'vault', 'run', 'projects', 'logs', 'vms', 'images')) {
     New-Item -ItemType Directory -Force -Path (Join-Path $ServiceHome $d) | Out-Null
 }
-& icacls $ServiceHome /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' "${ServiceAccount}:(OI)(CI)M" | Out-Null
-& icacls (Join-Path $ServiceHome 'run') /grant "${InteractiveUser}:(RX)" | Out-Null
-& icacls $ServiceHome /grant "${InteractiveUser}:(RX)" | Out-Null  # traverse + read marker only; subdirs keep own ACL
+Set-Acl2 $ServiceHome @('/inheritance:r', '/grant:r', "${SidSystem}:(OI)(CI)F", "${SidAdmins}:(OI)(CI)F", "${ServiceAccount}:(OI)(CI)M")
+Set-Acl2 (Join-Path $ServiceHome 'run') @('/grant', "${InteractiveUser}:(RX)")
+Set-Acl2 $ServiceHome @('/grant', "${InteractiveUser}:(RX)")  # traverse + read marker only; subdirs keep own ACL
 foreach ($d in @('data', 'vault', 'projects', 'logs', 'vms', 'images')) {
-    & icacls (Join-Path $ServiceHome $d) /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' "${ServiceAccount}:(OI)(CI)M" | Out-Null
+    Set-Acl2 (Join-Path $ServiceHome $d) @('/inheritance:r', '/grant:r', "${SidSystem}:(OI)(CI)F", "${SidAdmins}:(OI)(CI)F", "${ServiceAccount}:(OI)(CI)M")
 }
 
 Write-Step "Scheduled task '$TaskName'"
@@ -94,12 +109,18 @@ $deadline = (Get-Date).AddSeconds(60)
 while ((Get-Date) -lt $deadline -and -not (Test-Path (Join-Path $ServiceHome 'run\management.token'))) { Start-Sleep 2 }
 foreach ($f in @('management.token', 'launcher.token')) {
     $p = Join-Path $ServiceHome "run\$f"
-    if (Test-Path $p) { & icacls $p /grant "${InteractiveUser}:(R)" | Out-Null }
+    if (Test-Path $p) { Set-Acl2 $p @('/grant', "${InteractiveUser}:(R)") }
     else { Write-Warn "$f not created yet; re-run this script after the service has started." }
+}
+if (-not (Test-Path (Join-Path $ServiceHome 'run\management.token'))) {
+    $svcLog = Join-Path $ServiceHome 'logs\service.log'
+    Write-Warn "The service did not start within 60 s. Last lines of ${svcLog}:"
+    if (Test-Path $svcLog) { Get-Content $svcLog -Tail 25 } else { Write-Host '(no service log yet)' }
+    Get-ScheduledTaskInfo -TaskName $TaskName | Format-List LastRunTime, LastTaskResult
 }
 @{ installed_at = (Get-Date).ToString('o'); account = $ServiceAccount; root = $ServiceRoot; hyperv = [bool]$EnableHyperV } |
     ConvertTo-Json | Set-Content -LiteralPath $ServiceMarker -Encoding UTF8
-& icacls $ServiceMarker /grant "${InteractiveUser}:(R)" | Out-Null
+Set-Acl2 $ServiceMarker @('/grant', "${InteractiveUser}:(R)")
 Write-Step "Service installed. Note: the account still has a normal logon right; restrict 'Deny log on locally' via secpol.msc if desired."
 Stop-Transcript | Out-Null
 exit 0
